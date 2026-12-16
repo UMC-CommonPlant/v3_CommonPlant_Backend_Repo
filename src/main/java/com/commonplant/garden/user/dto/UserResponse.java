@@ -42,6 +42,33 @@ public class UserResponse {
                 .build();
     }
 
+    /** 다른 사용자에게 공개되는 정보. 이메일과 가입 경로는 포함하지 않는다. */
+    @Getter
+    @Builder
+    @Schema(name = "UserSearchResponse", description = "사용자 검색 결과")
+    public static class SearchResponse {
+        @Schema(description = "사용자 이름", example = "홍길동")
+        private String name;
+
+        @Schema(description = "사용자 nanoId (고유 식별자)", example = "NpGFNGZ3mZGN")
+        private String id;
+
+        @Schema(description = "프로필 이미지 URL", nullable = true)
+        private String imgUrl;
+
+        @Schema(description = "자기소개", example = "몬스테라를 키우는 식집사입니다.", nullable = true)
+        private String introduction;
+
+        public static SearchResponse from(User user, String imgUrl) {
+            return SearchResponse.builder()
+                    .name(user.getName())
+                    .id(user.getNanoId())
+                    .imgUrl(imgUrl)
+                    .introduction(user.getIntroduction())
+                    .build();
+        }
+    }
+
     // ── Swagger 응답 래퍼 ──────────────────────────────────────────────────────
 
     @Getter
@@ -55,7 +82,7 @@ public class UserResponse {
     @Schema(name = "UserListJsonResponse", description = "사용자 목록 조회 성공 응답")
     public static class UserListJsonResponse extends SuccessJsonResponse {
         @Schema(description = "응답 데이터")
-        private List<UserResponse> result;
+        private List<SearchResponse> result;
     }
 
     @Getter

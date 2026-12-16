@@ -23,7 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 public interface UserControllerDocs {
 
     /* GET /users/{keyword} - 사용자 이름 검색 */
-    @Operation(summary = "사용자 이름 검색", description = "키워드로 사용자를 검색합니다.")
+    @Operation(summary = "사용자 이름 검색", description = "이름에 키워드가 포함된 사용자를 최대 50명까지 검색합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "조회 성공",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -37,8 +37,6 @@ public interface UserControllerDocs {
                                         {
                                           "name": "홍길동",
                                           "id": "NpGFNGZ3mZGN",
-                                          "email": "user@example.com",
-                                          "provider": "GOOGLE",
                                           "imgUrl": "https://bucket.s3.ap-northeast-2.amazonaws.com/images/profile.png",
                                           "introduction": "몬스테라를 키우는 식집사입니다."
                                         }
@@ -141,7 +139,7 @@ public interface UserControllerDocs {
 
     // ──────────────────────────────────────────────────────────────────────────
     /* DELETE /users - 회원 탈퇴 */
-    @Operation(summary = "회원 탈퇴", description = "Soft delete 처리됩니다. (status: DELETED)")
+    @Operation(summary = "회원 탈퇴", description = "참여 중인 모든 장소에서 나간 뒤 사용자 정보를 즉시 삭제하고 소셜 연동을 해제합니다. 복구할 수 없습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "탈퇴 성공",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,

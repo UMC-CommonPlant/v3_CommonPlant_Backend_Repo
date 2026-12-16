@@ -3,6 +3,7 @@ package com.commonplant.garden.user.controller;
 import com.commonplant.garden.common.dto.JsonResponse;
 import com.commonplant.garden.user.dto.UserRequest;
 import com.commonplant.garden.user.dto.UserResponse;
+import com.commonplant.garden.user.facade.UserWithdrawalFacade;
 import com.commonplant.garden.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,11 +27,12 @@ import java.util.List;
 public class UserController implements UserControllerDocs {
 
     private final UserService userService;
+    private final UserWithdrawalFacade userWithdrawalFacade;
 
     @Override
     @GetMapping("/{keyword}")
     public ResponseEntity<JsonResponse> searchUserByName(@PathVariable("keyword") String keyword) {
-        List<UserResponse> response = userService.searchUserByName(keyword);
+        List<UserResponse.SearchResponse> response = userService.searchUserByName(keyword);
         return ResponseEntity.ok(new JsonResponse(true, 200, "searchUserByName", response));
     }
 
@@ -55,7 +57,7 @@ public class UserController implements UserControllerDocs {
     @Override
     @DeleteMapping
     public ResponseEntity<JsonResponse> deleteUser(@AuthenticationPrincipal String nanoId) {
-        userService.deleteUser(nanoId);
+        userWithdrawalFacade.withdraw(nanoId);
         return ResponseEntity.ok(new JsonResponse(true, 200, "deleteUser", null));
     }
 }

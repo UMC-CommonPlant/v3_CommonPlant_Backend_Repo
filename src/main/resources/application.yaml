@@ -16,8 +16,13 @@ jwt:
 social:
   google:
     token-info-url: https://oauth2.googleapis.com/tokeninfo
+    client-ids: ${GOOGLE_CLIENT_IDS:}   # 허용할 OAuth 클라이언트 ID (쉼표 구분). 비어 있으면 aud 검증을 건너뜀
   kakao:
     user-info-url: https://kapi.kakao.com/v2/user/me
+    token-info-url: https://kapi.kakao.com/v1/user/access_token_info
+    app-id: ${KAKAO_APP_ID:}         # 카카오 앱 ID(숫자). 비어 있으면 app_id 검증을 건너뜀
+    unlink-url: https://kapi.kakao.com/v1/user/unlink
+    admin-key: ${KAKAO_ADMIN_KEY:}   # 탈퇴 시 연결 끊기용 (카카오 디벨로퍼스 > 앱 키 > Admin 키)
 
 garage:
   endpoint: ${GARAGE_ENDPOINT:http://localhost:3900}

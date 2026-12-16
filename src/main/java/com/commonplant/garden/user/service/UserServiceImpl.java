@@ -1,5 +1,6 @@
 package com.commonplant.garden.user.service;
 
+import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
 import com.commonplant.garden.s3.service.S3Service;
 import com.commonplant.garden.user.dto.UserRequest;
@@ -23,6 +24,7 @@ import java.util.stream.Collectors;
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
+    private final BelongRepository belongRepository;
     private final S3Service s3Service;
 
     @Override
@@ -32,8 +34,18 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<UserResponse> searchUserByName(String keyword){
-        return searchActiveUsersByUsername(keyword);
+    public List<UserResponse.SearchResponse> searchUserByName(String keyword){
+        validateSearchKeyword(keyword);
+
+        List<User> users = userRepository
+                .findTop50ByNameContainingAndStatusOrderByNameAscUserIdxAsc(keyword, UserStatus.ACTIVE);
+        if (users.isEmpty()) {
+            throw new BusinessException(UserErrorCode.USER_NOT_FOUND);
+        }
+
+        return users.stream()
+                .map(user -> UserResponse.SearchResponse.from(user, resolveImageUrl(user.getImgUrl())))
+                .toList();
     }
 
     @Override
@@ -54,32 +66,44 @@ public class UserServiceImpl implements UserService {
         return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
     }
 
+    /**
+     * 회원 탈퇴: 사용자 개인정보를 즉시 파기한다(users 행 삭제).
+     * - Place.owner / Belong.user 는 ON DELETE CASCADE 라서, 참여 중인 장소가 남아 있으면
+     *   공유 장소 전체가 함께 지워진다. Place 탈퇴 처리가 먼저 끝났는지 확인한다.
+     * - 프로필 이미지는 Image 행과 저장소 객체를 함께 지운다(객체는 커밋 이후 삭제).
+     */
     @Override
     @Transactional
     public void deleteUser(String nanoId) {
-        findActiveUserByNanoId(nanoId).deactivate();
+        User user = findActiveUserByNanoId(nanoId);
+
+        if (!belongRepository.getPlaceIdsByUser(nanoId).isEmpty()) {
+            throw new BusinessException(UserErrorCode.USER_PLACE_REMAINING);
+        }
+
+        if (StringUtils.hasText(user.getImgUrl())) {
+            s3Service.deleteImage(nanoId, user.getImgUrl());
+        }
+
+        userRepository.delete(user);
     }
 
-    // ── private helper ──────────────────────────────────────────────────────
-    /** Active 사용자 조회 로직 - nanoId */
+    // ── helper ──────────────────────────────────────────────────────────────
+    /** Active 사용자 조회 로직 - nanoId. Place, Friend 에서도 사용한다. */
     public User findActiveUserByNanoId(String nanoId) {
         return userRepository.findByNanoIdAndStatus(nanoId, UserStatus.ACTIVE)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
     }
 
-    // ── public helper ──────────────────────────────────────────────────────
-    /** Active 사용자 조회 로직 - nanoId */
-    public UserResponse searchActiveUserByNanoId(String nanoId) {
-        User user = userRepository.findByNanoIdAndStatus(nanoId, UserStatus.ACTIVE)
-                .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
-        return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
+    private void validateSearchKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            throw new BusinessException(UserErrorCode.INVALID_SEARCH_KEYWORD);
+        }
     }
 
     /** Active 사용자 조회 로직 - username */
     public List<UserResponse> searchActiveUsersByUsername(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            throw new BusinessException(UserErrorCode.INVALID_SEARCH_KEYWORD);
-        }
+        validateSearchKeyword(keyword);
 
         List<User> users = userRepository.findByNameContainingAndStatus(keyword, UserStatus.ACTIVE);
 

@@ -142,6 +142,4 @@ public class JwtUtil {
         extraClaims.forEach(builder::claim);
         return builder.signWith(secretKey).compact();
     }
-
-    public long getAccessTokenExpirySeconds() { return accessTokenExpiry / 1000; }
 }

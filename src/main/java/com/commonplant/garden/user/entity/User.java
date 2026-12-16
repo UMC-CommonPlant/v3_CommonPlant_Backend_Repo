@@ -75,8 +75,4 @@ public class User extends BaseTime {
     public void updateRefreshToken(String refreshToken) {
         this.refreshToken = refreshToken;
     }
-
-    public void deactivate() {
-        this.status = UserStatus.DELETED;
-    }
 }

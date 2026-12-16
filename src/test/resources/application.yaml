@@ -28,8 +28,13 @@ jwt:
 social:
   google:
     token-info-url: https://oauth2.googleapis.com/tokeninfo
+    client-ids: ""
   kakao:
     user-info-url: https://kapi.kakao.com/v2/user/me
+    token-info-url: https://kapi.kakao.com/v1/user/access_token_info
+    app-id: ""
+    unlink-url: https://kapi.kakao.com/v1/user/unlink
+    admin-key: ""
 
 garage:
   endpoint: http://localhost:3900
