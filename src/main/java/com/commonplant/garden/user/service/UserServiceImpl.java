@@ -85,7 +85,7 @@ public class UserServiceImpl implements UserService {
     }
 
     // ── helper ──────────────────────────────────────────────────────────────
-    /** Active 사용자 조회 로직 - nanoId. Place, Friend 에서도 사용한다. */
+    /** Active 사용자 조회 로직 - nanoId. Place, Friend, Memo 에서도 사용한다. */
     public User findActiveUserByNanoId(String nanoId) {
         return userRepository.findByNanoIdAndStatus(nanoId, UserStatus.ACTIVE)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
