@@ -7,9 +7,9 @@ import java.util.regex.Pattern;
  *
  * <pre>
  * user   images/users/{nanoId}
- * place  images/{placeCode}
- * plant  images/{placeCode}/plants/{plantId}
- * memo   images/{placeCode}/plants/{plantId}/memos/{memoId}
+ * place  images/places/{placeCode}
+ * plant  images/places/{placeCode}/plants/{plantId}
+ * memo   images/places/{placeCode}/plants/{plantId}/memos/{memoId}
  * </pre>
  */
 public record ImagePath(String directory) {
@@ -33,7 +33,7 @@ public record ImagePath(String directory) {
     }
 
     public static ImagePath place(String placeCode) {
-        return new ImagePath(ROOT + "/" + segment("placeCode", placeCode));
+        return new ImagePath(ROOT + "/places/" + segment("placeCode", placeCode));
     }
 
     public static ImagePath plant(String placeCode, Long plantId) {

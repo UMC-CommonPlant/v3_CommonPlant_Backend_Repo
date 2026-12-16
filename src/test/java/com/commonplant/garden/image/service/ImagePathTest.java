@@ -10,11 +10,11 @@ class ImagePathTest {
     @Test
     void createsDomainImageDirectories() {
         assertThat(ImagePath.place("PLACE01").directory())
-                .isEqualTo("images/PLACE01");
+                .isEqualTo("images/places/PLACE01");
         assertThat(ImagePath.plant("PLACE01", 42L).directory())
-                .isEqualTo("images/PLACE01/plants/42");
+                .isEqualTo("images/places/PLACE01/plants/42");
         assertThat(ImagePath.memo("PLACE01", 42L, 7L).directory())
-                .isEqualTo("images/PLACE01/plants/42/memos/7");
+                .isEqualTo("images/places/PLACE01/plants/42/memos/7");
         assertThat(ImagePath.user("user_nano-id").directory())
                 .isEqualTo("images/users/user_nano-id");
     }

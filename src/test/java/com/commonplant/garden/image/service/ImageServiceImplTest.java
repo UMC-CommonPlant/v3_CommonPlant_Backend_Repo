@@ -163,7 +163,7 @@ class ImageServiceImplTest {
                 NANO_ID, ImagePath.plant("PLACE01", 42L), EXISTING_IMAGE_KEY, null, imageFile, INVALID_KEY);
 
         assertThat(imageKey)
-                .startsWith("images/PLACE01/plants/42/")
+                .startsWith("images/places/PLACE01/plants/42/")
                 .endsWith(".png");
         verify(imageStorage).upload(imageKey, "image/png", imageFile);
     }
