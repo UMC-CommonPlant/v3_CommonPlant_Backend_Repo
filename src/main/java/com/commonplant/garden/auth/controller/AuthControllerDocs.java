@@ -150,7 +150,8 @@ public interface AuthControllerDocs {
                                       "success": true
                                     }
                                     """))),
-            @ApiResponse(responseCode = "400", description = "[A005] 지원하지 않는 소셜 제공자"),
+            @ApiResponse(responseCode = "400", description = "[A005] 지원하지 않는 소셜 제공자 | [C001] 이름·소개 형식 오류 | [C003] register 파트 누락 | [S001] 이미지 형식 오류"),
+            @ApiResponse(responseCode = "413", description = "[C011] 업로드 용량 초과 (이미지 10MB)"),
             @ApiResponse(responseCode = "401", description = "[A013] 유효하지 않은 signupToken | [A004] 만료된 Token (10분 초과)"),
             @ApiResponse(responseCode = "409", description = "[A007] 이미 다른 소셜 계정으로 가입된 이메일 | [A011] 이미 가입된 소셜 계정"),
     })

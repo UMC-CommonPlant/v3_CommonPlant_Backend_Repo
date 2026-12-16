@@ -105,6 +105,8 @@ public interface UserControllerDocs {
                                       "success": true
                                     }
                                     """))),
+            @ApiResponse(responseCode = "400", description = "[C001] 이름·소개 형식 오류 | [S001] 이미지 형식 오류"),
+            @ApiResponse(responseCode = "413", description = "[C011] 업로드 용량 초과 (이미지 10MB)"),
             @ApiResponse(responseCode = "401", description = "[A003] 유효하지 않은 JWT | [A004] 만료된 JWT"),
             @ApiResponse(responseCode = "404", description = "[U101] 사용자를 찾을 수 없음"),
     })
