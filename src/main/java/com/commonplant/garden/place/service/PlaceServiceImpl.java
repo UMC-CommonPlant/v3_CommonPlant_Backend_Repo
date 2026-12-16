@@ -9,17 +9,20 @@ import com.commonplant.garden.place.dto.PlaceDto;
 import com.commonplant.garden.place.entity.Place;
 import com.commonplant.garden.place.entity.PlaceRepository;
 import com.commonplant.garden.place.exception.PlaceErrorCode;
-// import com.commonplant.garden.plant.entity.Plant;
-// import com.commonplant.garden.plant.entity.PlantRepository;
+import com.commonplant.garden.plant.entity.Plant;
+import com.commonplant.garden.plant.entity.PlantRepository;
+import com.commonplant.garden.s3.service.S3Service;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.service.UserServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -32,22 +35,34 @@ public class PlaceServiceImpl implements PlaceService {
     private final PlaceRepository placeRepository;
     private final BelongRepository belongRepository;
     // [TODO]: Plant, Memo 도메인 연동 후 해제
-    // private final PlantRepository plantRepository;
+    private final PlantRepository plantRepository;
     // private final MemoRepository memoRepository;
 
     private final UserServiceImpl userService;
+    private final S3Service s3Service;
 
     @Override
     @Transactional
     public String create(String nanoId, PlaceDto.createPlaceReq req, MultipartFile image) {
         User user = userService.findActiveUserByNanoId(nanoId);
 
+        if (!StringUtils.hasText(req.getAddress())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_ADDRESS_REQUIRED);
+        }
+
+        if (!StringUtils.hasText(req.getName())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_NAME_REQUIRED);
+        }
+
+        if (req.getName() != null && req.getName().trim().length() > 10) {
+            throw new BusinessException(PlaceErrorCode.PLACE_NAME_TOO_LONG);
+        }
+
         String newCode = generateUniqueCode();
 
         // [TODO]: Live Weather API
 
-        // [TODO]: Image handling
-        String imgUrl = null;
+        String imageKey = uploadImageIfPresent(nanoId, image);
 
         // [TODO]: Place Info: gridX, gridY
         Place place = Place.builder()
@@ -56,7 +71,7 @@ public class PlaceServiceImpl implements PlaceService {
                 .code(newCode)
                 .gridX("126")
                 .gridY("37")
-                .imgUrl(imgUrl)
+                .imgUrl(imageKey)
                 .owner(user)
                 .build();
 
@@ -66,36 +81,6 @@ public class PlaceServiceImpl implements PlaceService {
         belongRepository.save(belong);
 
         return newCode;
-    }
-
-    @Override
-    @Transactional
-    public PlaceDto.getPlaceRes getPlace(String nanoId, String code) {
-        User user = userService.findActiveUserByNanoId(nanoId);
-
-        belongUserOnPlace(user.getNanoId(), code);
-        Place place = getPlaceByCode(code);
-
-        List<PlaceDto.getPlaceResUser> userList =
-                belongRepository.getUserListByPlaceCode(code)
-                        .orElseThrow(() -> new BusinessException(PlaceErrorCode.PLACE_NOT_FOUND))
-                        .stream()
-                        .map(u -> new PlaceDto.getPlaceResUser(u.getName(), u.getImgUrl()))
-                        .collect(Collectors.toList());
-
-        PlaceDto.getPlaceRes res = PlaceDto.getPlaceRes.builder()
-                .name(place.getName())
-                .address(place.getAddress())
-                .code(place.getCode())
-                .isOwner(false)
-                .userList(userList)
-                .build();
-
-        if (place.getOwner().getUserIdx().equals(user.getUserIdx())) {
-            res.setOwner(true);
-        }
-
-        return res;
     }
 
     @Override
@@ -111,7 +96,7 @@ public class PlaceServiceImpl implements PlaceService {
             // [TODO]: 장소에 속한 식물 수 반환
             // String plant = plantRepository.countPlantsByPlace(place);
             String plant = "0";
-            placeList.add(0, new PlaceDto.getPlaceListRes(place, member, plant));
+            placeList.add(0, new PlaceDto.getPlaceListRes(place, member, plant, resolveImageUrl(place.getImgUrl())));
         }
         return placeList;
     }
@@ -127,6 +112,30 @@ public class PlaceServiceImpl implements PlaceService {
 
 
     @Override
+    public List<PlaceDto.getPlaceResUser> getPlaceMembers(String nanoId, String code) {
+        User user = userService.findActiveUserByNanoId(nanoId);
+
+        // 장소 멤버인지 확인
+        belongUserOnPlace(user.getNanoId(), code);
+
+        // 장소 존재 여부 확인
+        Place place = getPlaceByCode(code);
+
+        List<User> users = belongRepository
+                .getUserListByPlaceCodeOrderByCreatedAt(code)
+                .orElse(Collections.emptyList());
+
+        return users.stream()
+                .map(member -> new PlaceDto.getPlaceResUser(
+                        member.getNanoId(),               // 권한 변경 대상 지정용
+                        member.getName(),
+                        resolveImageUrl(member.getImgUrl()),
+                        isOwner(member, place)))          // 팀짱 여부
+                .collect(Collectors.toList());
+    }
+
+
+    @Override
     public List<PlaceDto.getPlaceBelongUser> getPlaceBelongUser(String nanoId) {
         User user = userService.findActiveUserByNanoId(nanoId);
 
@@ -136,7 +145,7 @@ public class PlaceServiceImpl implements PlaceService {
             PlaceDto.getPlaceBelongUser belongUser = new PlaceDto.getPlaceBelongUser(
                     b.getPlace().getCode(),
                     b.getPlace().getName(),
-                    b.getPlace().getImgUrl());
+                    resolveImageUrl(b.getPlace().getImgUrl()));
             belongList.add(belongUser);
         }
         return belongList;
@@ -151,10 +160,22 @@ public class PlaceServiceImpl implements PlaceService {
         Place place = getPlaceByCode(code);
         belongUserOnPlace(user.getNanoId(), code);
 
-        // [TODO]: Place Info: gridX, gridY
+        if (!StringUtils.hasText(req.getAddress())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_ADDRESS_REQUIRED);
+        }
 
-        // [TODO]: Image handling
-        String imgUrl = null;
+        if (!StringUtils.hasText(req.getName())) {
+            throw new BusinessException(PlaceErrorCode.PLACE_NAME_REQUIRED);
+        }
+
+        if (req.getName() != null && req.getName().trim().length() > 10) {
+            throw new BusinessException(PlaceErrorCode.PLACE_NAME_TOO_LONG);
+        }
+
+        validateUpdateRequest(place, req, image);
+        String imageKey = resolveUpdatedImageKey(nanoId, place.getImgUrl(), req, image);
+
+        // [TODO]: Place Info: gridX, gridY
 
         Place newPlaceInfo = Place.builder()
                 .name(req.getName())
@@ -162,7 +183,7 @@ public class PlaceServiceImpl implements PlaceService {
                 .code(code)
                 .gridX("126")
                 .gridY("37")
-                .imgUrl(imgUrl)
+                .imgUrl(imageKey)
                 .owner(place.getOwner())
                 .build();
         newPlaceInfo.setPlaceIdx(place.getPlaceIdx());
@@ -172,7 +193,7 @@ public class PlaceServiceImpl implements PlaceService {
                 newPlaceInfo.getCode(),
                 newPlaceInfo.getName(),
                 newPlaceInfo.getAddress(),
-                newPlaceInfo.getImgUrl()
+                resolveImageUrl(newPlaceInfo.getImgUrl())
         );
     }
 
@@ -182,33 +203,120 @@ public class PlaceServiceImpl implements PlaceService {
         User user = userService.findActiveUserByNanoId(nanoId);
 
         Place place = getPlaceByCode(code);
-        Long placeIdx = place.getPlaceIdx();
 
-        Optional<Belong> belongInfo =
-                belongRepository.getBelongByUserAndPlace(user.getNanoId(), place.getCode());
-        if (belongInfo.isEmpty()) {
-            throw new BusinessException(PlaceErrorCode.USER_NOT_ON_PLACE);
+        // 팀짱만 삭제 가능
+        validateOwner(user, place);
+
+        // 식물, Belong 및 장소 이미지를 함께 정리
+        deletePlaceWithRelations(place);
+    }
+
+    @Override
+    @Transactional
+    public void leavePlace(String nanoId, String code) {
+        User user = userService.findActiveUserByNanoId(nanoId);
+        Place place = getPlaceByCode(code);
+
+        Belong myBelong = belongRepository.getBelongByUserAndPlace(user.getNanoId(), code)
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.USER_NOT_ON_PLACE));
+
+        leave(user, place, myBelong);
+    }
+
+    @Override
+    @Transactional
+    public void leaveAllPlace(String nanoId) {
+        User user = userService.findActiveUserByNanoId(nanoId);
+
+        List<Belong> belongs = belongRepository.getPlaceBelongUser(user.getNanoId());
+        for (Belong belong : belongs) {
+            leave(user, belong.getPlace(), belong);
+        }
+    }
+
+    /*
+     * 장소 탈퇴 공통 로직
+     * - 팀원: Belong만 삭제
+     * - 팀짱: 가입 순서상 다음 멤버에게 위임 후 탈퇴, 남은 멤버가 없으면 장소 완전 삭제
+     */
+    private void leave(User user, Place place, Belong myBelong) {
+        if (!isOwner(user, place)) {
+            belongRepository.delete(myBelong);
+            return;
         }
 
-        // [TODO]: Plant, Memo 도메인 연동 후 해제
-        // [TODO]: 장소에 속한 식물의 idx를 반환
-        /*
-        List<Long> plants = plantRepository.findAllByPlace(place).stream()
-                .map(Plant::getPlantIdx)
-                .collect(Collectors.toList());
+        // 팀짱: 등록 순서상 가장 먼저 가입한 "다른" 멤버에게 위임
+        Optional<Belong> nextOwner = belongRepository.findAllByPlaceCodeOrderByCreatedAt(place.getCode()).stream()
+                .filter(b -> !b.getUser().getUserIdx().equals(user.getUserIdx()))
+                .findFirst();
 
-        for (Long plantIdx : plants) {
-            List<Memo> memos = memoRepository.findByPlantIdx(plantIdx);
-            for (Memo memo : memos) {
-                memoRepository.deleteById(memo.getMemoIdx());
-            }
-            plantRepository.deleteById(plantIdx);
+        // 아무도 안 남으면 장소 완전 삭제
+        if (nextOwner.isEmpty()) {
+            deletePlaceWithRelations(place);
+            return;
         }
-         */
-        placeRepository.deleteById(placeIdx);
+
+        changeOwnerOfPlace(place, nextOwner.get().getUser());
+        belongRepository.delete(myBelong);
+    }
+
+    @Override
+    @Transactional
+    public void changePlaceOwner(String nanoId, String code, String targetNanoId) {
+        User user = userService.findActiveUserByNanoId(nanoId);
+        Place place = getPlaceByCode(code);
+
+        validateOwner(user, place);
+
+        if (user.getNanoId().equals(targetNanoId)) {
+            throw new BusinessException(PlaceErrorCode.CANNOT_CHANGE_OWNER_TO_SELF);
+        }
+
+        Belong target = belongRepository.getBelongByUserAndPlace(targetNanoId, code)
+                .orElseThrow(() -> new BusinessException(PlaceErrorCode.USER_NOT_ON_PLACE));
+
+        changeOwnerOfPlace(place, target.getUser());
     }
 
     // Helper Methods
+    /*
+        팀짱 여부 검증
+     */
+    private void validateOwner(User user, Place place) {
+        if (!place.getOwner().getUserIdx().equals(user.getUserIdx())) {
+            throw new BusinessException(PlaceErrorCode.NOT_PLACE_OWNER);
+        }
+    }
+
+    private void changeOwnerOfPlace(Place place, User newOwner) {
+        place.changeOwner(newOwner); // 영속 상태라 dirty checking으로 반영
+    }
+
+    private boolean isOwner(User user, Place place) {
+        return place.getOwner().getUserIdx().equals(user.getUserIdx());
+    }
+
+    /*
+     * 장소 완전 삭제: Plant, Memo, Belong 및 장소 이미지를 함께 정리
+     */
+    private void deletePlaceWithRelations(Place place) {
+        List<Plant> plants = plantRepository.findAllByPlaceIdOrderByPlantIdxDesc(place.getPlaceIdx());
+
+        // 장소에 속한 Plant 삭제
+        plantRepository.deleteAll(plants);
+
+        // 장소에 속한 멤버(Belong) 삭제
+        List<Belong> belongs = belongRepository.findAllByPlaceCode(place.getCode());
+
+        belongRepository.deleteAll(belongs);
+
+        // 장소 이미지 삭제
+        deleteImageIfPresent(place.getOwner().getNanoId(), place.getImgUrl());
+
+        // 장소 삭제
+        placeRepository.deleteById(place.getPlaceIdx());
+    }
+
     /*
         해당 장소에 속한 사용자 수 조회
      */
@@ -273,5 +381,83 @@ public class PlaceServiceImpl implements PlaceService {
             code = RandomStringUtils.random(6, 33, 125, true, false);
         } while (placeRepository.existsByCode(code));
         return code;
+    }
+
+    private String uploadImageIfPresent(String nanoId, MultipartFile image) {
+        if (image == null || image.isEmpty()) {
+            return null;
+        }
+        return s3Service.uploadImage(nanoId, image).getKey();
+    }
+
+    private String resolveUpdatedImageKey(
+            String nanoId,
+            String existingImageKey,
+            PlaceDto.updatePlaceReq request,
+            MultipartFile image
+    ) {
+        if (hasFile(image)) {
+            if (!StringUtils.hasText(existingImageKey)) {
+                return s3Service.uploadImage(nanoId, image).getKey();
+            }
+            return s3Service.updateImage(nanoId, existingImageKey, image).getKey();
+        }
+
+        if (!StringUtils.hasText(existingImageKey)) {
+            validateAbsentImageKey(request);
+            return null;
+        }
+
+        if (hasSameImageKey(request, existingImageKey)) {
+            return existingImageKey;
+        }
+
+        if (hasRequestedImageKey(request)) {
+            throw new BusinessException(PlaceErrorCode.INVALID_IMAGE_KEY);
+        }
+
+        deleteImageIfPresent(nanoId, existingImageKey);
+        return null;
+    }
+
+    private boolean hasFile(MultipartFile image) {
+        return image != null && !image.isEmpty();
+    }
+
+    private boolean isEmptyFile(MultipartFile image) {
+        return image == null || image.isEmpty();
+    }
+
+    private boolean hasRequestedImageKey(PlaceDto.updatePlaceReq request) {
+        return request != null && StringUtils.hasText(request.getImageKey());
+    }
+
+    private boolean hasSameImageKey(PlaceDto.updatePlaceReq request, String existingImageKey) {
+        return hasRequestedImageKey(request) && request.getImageKey().trim().equals(existingImageKey);
+    }
+
+    private void validateAbsentImageKey(PlaceDto.updatePlaceReq request) {
+        if (hasRequestedImageKey(request)) {
+            throw new BusinessException(PlaceErrorCode.INVALID_IMAGE_KEY);
+        }
+    }
+
+    private void validateUpdateRequest(Place place, PlaceDto.updatePlaceReq request, MultipartFile image) {
+        if (!StringUtils.hasText(place.getImgUrl()) && request == null && isEmptyFile(image)) {
+            throw new BusinessException(PlaceErrorCode.NO_FIELDS_TO_UPDATE);
+        }
+    }
+
+    private void deleteImageIfPresent(String nanoId, String imageKey) {
+        if (StringUtils.hasText(imageKey)) {
+            s3Service.deleteImage(nanoId, imageKey);
+        }
+    }
+
+    private String resolveImageUrl(String imageKey) {
+        if (!StringUtils.hasText(imageKey)) {
+            return null;
+        }
+        return s3Service.getImageUrl(imageKey);
     }
 }

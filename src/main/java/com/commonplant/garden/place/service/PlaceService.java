@@ -10,17 +10,23 @@ public interface PlaceService {
 
     String create(String nanoId, PlaceDto.createPlaceReq req, MultipartFile image);
 
-    PlaceDto.getPlaceRes getPlace(String nanoId, String code);
-
     List<PlaceDto.getPlaceListRes> getPlaceList(String nanoId);
 
     PlaceDto.getPlaceGridRes getPlaceGrid(String nanoId, String code);
+
+    List<PlaceDto.getPlaceResUser> getPlaceMembers(String nanoId, String code);
 
     List<PlaceDto.getPlaceBelongUser> getPlaceBelongUser(String nanoId);
 
     PlaceDto.updatePlaceRes updatePlace(String nanoId, String code, PlaceDto.updatePlaceReq req, MultipartFile image);
 
     void deletePlace(String nanoId, String code);
+
+    void leavePlace(String nanoId, String code);
+
+    void leaveAllPlace(String nanoId);
+
+    void changePlaceOwner(String nanoId, String code, String targetNanoId);
 
     // helper
     void belongUserOnPlace(String nanoId, String code);
