@@ -2,7 +2,8 @@ package com.commonplant.garden.user.service;
 
 import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import com.commonplant.garden.user.dto.UserRequest;
 import com.commonplant.garden.user.dto.UserResponse;
 import com.commonplant.garden.user.entity.User;
@@ -12,7 +13,6 @@ import com.commonplant.garden.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -25,12 +25,12 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final BelongRepository belongRepository;
-    private final S3Service s3Service;
+    private final ImageService imageService;
 
     @Override
     public UserResponse getUserByNanoId(String nanoId) {
         User user = findActiveUserByNanoId(nanoId);
-        return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
+        return UserResponse.from(user, imageService.getImageUrl(user.getImgUrl()));
     }
 
     @Override
@@ -44,7 +44,7 @@ public class UserServiceImpl implements UserService {
         }
 
         return users.stream()
-                .map(user -> UserResponse.SearchResponse.from(user, resolveImageUrl(user.getImgUrl())))
+                .map(user -> UserResponse.SearchResponse.from(user, imageService.getImageUrl(user.getImgUrl())))
                 .toList();
     }
 
@@ -59,11 +59,9 @@ public class UserServiceImpl implements UserService {
         );
 
         // 이미지 파일이 함께 오면 교체하고, 없으면 기존 이미지를 그대로 둔다.
-        if (hasFile(image)) {
-            user.updateImageKey(uploadOrReplaceImage(nanoId, user.getImgUrl(), image));
-        }
+        user.updateImageKey(imageService.replaceImage(nanoId, ImagePath.user(nanoId), user.getImgUrl(), image));
 
-        return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
+        return UserResponse.from(user, imageService.getImageUrl(user.getImgUrl()));
     }
 
     /**
@@ -81,9 +79,7 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(UserErrorCode.USER_PLACE_REMAINING);
         }
 
-        if (StringUtils.hasText(user.getImgUrl())) {
-            s3Service.deleteImage(nanoId, user.getImgUrl());
-        }
+        imageService.deleteImage(nanoId, user.getImgUrl());
 
         userRepository.delete(user);
     }
@@ -112,27 +108,7 @@ public class UserServiceImpl implements UserService {
         }
 
         return users.stream()
-                .map(user -> UserResponse.from(user, resolveImageUrl(user.getImgUrl())))
+                .map(user -> UserResponse.from(user, imageService.getImageUrl(user.getImgUrl())))
                 .collect(Collectors.toList());
-    }
-
-    // ── S3 helper ──────────────────────────────────────────────────────
-    private boolean hasFile(MultipartFile image) {
-        return image != null && !image.isEmpty();
-    }
-
-    /** 기존 이미지가 있으면 교체하고, 없으면 새로 업로드한 뒤 key 를 반환한다. */
-    private String uploadOrReplaceImage(String nanoId, String existingImageKey, MultipartFile image) {
-        if (StringUtils.hasText(existingImageKey)) {
-            return s3Service.updateImage(nanoId, existingImageKey, image).getKey();
-        }
-        return s3Service.uploadImage(nanoId, image).getKey();
-    }
-
-    private String resolveImageUrl(String imageKey) {
-        if (!StringUtils.hasText(imageKey)) {
-            return null;
-        }
-        return s3Service.getImageUrl(imageKey);
     }
 }

@@ -7,7 +7,7 @@ import com.commonplant.garden.auth.service.social.GoogleTokenVerifier;
 import com.commonplant.garden.auth.service.social.KakaoTokenVerifier;
 import com.commonplant.garden.common.exception.BusinessException;
 import com.commonplant.garden.common.util.JwtUtil;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
 import com.commonplant.garden.user.enums.Provider;
@@ -37,7 +37,7 @@ class AuthServiceImplTest {
     @Mock private KakaoTokenVerifier kakaoTokenVerifier;
     @Mock private UserRepository userRepository;
     @Mock private JwtUtil jwtUtil;
-    @Mock private S3Service s3Service;
+    @Mock private ImageService imageService;
 
     @InjectMocks
     private AuthServiceImpl authService;

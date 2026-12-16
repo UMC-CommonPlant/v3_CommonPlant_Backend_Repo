@@ -14,6 +14,8 @@ import jakarta.persistence.Table;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 @Getter
 @Table(name = "images")
@@ -26,8 +28,10 @@ public class Image extends BaseTime {
     @Column(name = "image_idx")
     private Long imageIdx;
 
+    // 업로드한 사용자. 탈퇴하면 null 이 되고, 공유 장소에 올린 사진은 남은 멤버를 위해 유지한다.
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_idx", nullable = false)
+    @JoinColumn(name = "user_idx")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
     private User user;
 
     @Column(name = "place_idx")

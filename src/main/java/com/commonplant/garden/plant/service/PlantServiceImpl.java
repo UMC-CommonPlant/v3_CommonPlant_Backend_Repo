@@ -8,7 +8,8 @@ import com.commonplant.garden.plant.entity.PlantRepository;
 import com.commonplant.garden.plant.exception.PlantErrorCode;
 import com.commonplant.garden.place.entity.Place;
 import com.commonplant.garden.place.service.PlaceService;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -29,7 +30,7 @@ public class PlantServiceImpl implements PlantService {
 
     private final PlantRepository plantRepository;
     private final PlaceService placeService;
-    private final S3Service s3Service;
+    private final ImageService imageService;
 
     @Override
     @Transactional
@@ -37,8 +38,6 @@ public class PlantServiceImpl implements PlantService {
         Plant plant = findAccessiblePlant(nanoId, placeCode, plantId);
         Long deletedPlantId = plant.getPlantIdx();
 
-        // 현재 Plant는 imageKey만 보관한다. S3 객체/이미지 메타데이터 삭제는
-        // image 도메인 연동 후 별도 정책으로 처리한다.
         plantRepository.delete(plant);
 
         return PlantResponse.DeleteResponse.of(deletedPlantId);
@@ -47,7 +46,7 @@ public class PlantServiceImpl implements PlantService {
     @Override
     public PlantResponse.EditInfoResponse getPlantEditInfo(String nanoId, Long plantId) {
         Plant plant = findAccessiblePlant(nanoId, plantId);
-        return PlantResponse.EditInfoResponse.of(plant, resolveImageUrl(plant.getImageKey()));
+        return PlantResponse.EditInfoResponse.of(plant, imageService.getImageUrl(plant.getImageKey()));
     }
 
     @Override
@@ -61,7 +60,14 @@ public class PlantServiceImpl implements PlantService {
     ) {
         Plant plant = findAccessiblePlant(nanoId, placeCode, plantId);
         validateUpdateRequest(plant, request, image);
-        String imageKey = resolveUpdatedImageKey(nanoId, plant.getImageKey(), request, image);
+        String imageKey = imageService.updateImage(
+                nanoId,
+                ImagePath.plant(placeCode, plantId),
+                plant.getImageKey(),
+                request == null ? null : request.getImageKey(),
+                image,
+                PlantErrorCode.INVALID_IMAGE_KEY
+        );
 
         plant.updateProfile(
                 request == null ? null : request.getNickname(),
@@ -69,7 +75,7 @@ public class PlantServiceImpl implements PlantService {
         );
         plant.updateImageKey(imageKey);
 
-        return PlantResponse.EditInfoResponse.of(plant, resolveImageUrl(plant.getImageKey()));
+        return PlantResponse.EditInfoResponse.of(plant, imageService.getImageUrl(plant.getImageKey()));
     }
 
     @Override
@@ -78,7 +84,7 @@ public class PlantServiceImpl implements PlantService {
         Place place = placeService.getPlaceById(plant.getPlaceId());
 
         String memo = findPlantMemo(plant.getPlantIdx());
-        return PlantResponse.DetailResponse.of(plant, memo, place.getName(), resolveImageUrl(plant.getImageKey()));
+        return PlantResponse.DetailResponse.of(plant, memo, place.getName(), imageService.getImageUrl(plant.getImageKey()));
     }
 
     @Override
@@ -105,7 +111,7 @@ public class PlantServiceImpl implements PlantService {
         return PlantResponse.PlantListResponse.builder()
                 .content(PlantResponse.PlantPageContent.builder()
                         .items(plants.getContent().stream()
-                                .map(plant -> PlantResponse.PlantSummary.of(plant, resolveImageUrl(plant.getImageKey())))
+                                .map(plant -> PlantResponse.PlantSummary.of(plant, imageService.getImageUrl(plant.getImageKey())))
                                 .toList())
                         .totalCount(plants.getTotalElements())
                         .page(normalizedPage)
@@ -120,7 +126,7 @@ public class PlantServiceImpl implements PlantService {
 
         return plantRepository.findAllByPlaceIdOrderByPlantIdxDesc(place.getPlaceIdx())
                 .stream()
-                .map(plant -> PlantResponse.PlantSummary.of(plant, resolveImageUrl(plant.getImageKey())))
+                .map(plant -> PlantResponse.PlantSummary.of(plant, imageService.getImageUrl(plant.getImageKey())))
                 .toList();
     }
 
@@ -138,21 +144,23 @@ public class PlantServiceImpl implements PlantService {
             MultipartFile image
     ) {
         Place place = findAccessiblePlace(nanoId, request.getPlaceCode());
-        String imageKey = uploadImageIfPresent(nanoId, image);
 
-        Plant plant = Plant.builder()
+        // 이미지 경로에 plantId 가 들어가므로 식물을 먼저 저장한다.
+        Plant plant = plantRepository.save(Plant.builder()
                 .placeId(place.getPlaceIdx())
                 .scientificNameKo(request.getScientificNameKo())
                 .scientificNameEn(request.getScientificNameEn())
                 .nickname(request.getNickname())
                 .lastWateredDate(request.getLastWateredDate())
-                .imageKey(imageKey)
                 .description(request.getDescription())
-                .build();
+                .build());
+        plant.updateImageKey(imageService.uploadImage(
+                nanoId, ImagePath.plant(place.getCode(), plant.getPlantIdx()), image));
 
-        return PlantResponse.CreateResponse.from(plantRepository.save(plant));
+        return PlantResponse.CreateResponse.from(plant);
     }
 
+    /** 장소를 조회하고 사용자가 그 장소의 멤버인지 확인한다. */
     private Place findAccessiblePlace(String nanoId, String placeCode) {
         Place place = placeService.getPlaceByCode(placeCode);
         placeService.belongUserOnPlace(nanoId, placeCode);
@@ -175,76 +183,17 @@ public class PlantServiceImpl implements PlantService {
         }
     }
 
-    private String uploadImageIfPresent(String nanoId, MultipartFile image) {
-        if (image == null || image.isEmpty()) {
-            return null;
-        }
-        return s3Service.uploadImage(nanoId, image).getKey();
-    }
-
-    private String resolveUpdatedImageKey(
-            String nanoId,
-            String existingImageKey,
-            PlantRequest.UpdateRequest request,
-            MultipartFile image
-    ) {
-        if (hasFile(image)) {
-            if (!StringUtils.hasText(existingImageKey)) {
-                return s3Service.uploadImage(nanoId, image).getKey();
-            }
-            return s3Service.updateImage(nanoId, existingImageKey, image).getKey();
-        }
-
-        if (!StringUtils.hasText(existingImageKey)) {
-            validateAbsentImageKey(request);
-            return null;
-        }
-
-        if (hasSameImageKey(request, existingImageKey)) {
-            return existingImageKey;
-        }
-
-        if (hasRequestedImageKey(request)) {
-            throw new BusinessException(PlantErrorCode.INVALID_IMAGE_KEY);
-        }
-
-        deleteImageIfPresent(nanoId, existingImageKey);
-        return null;
-    }
-
-    private boolean hasFile(MultipartFile image) {
-        return image != null && !image.isEmpty();
-    }
-
     private boolean isEmptyFile(MultipartFile image) {
         return image == null || image.isEmpty();
     }
 
-    private boolean hasRequestedImageKey(PlantRequest.UpdateRequest request) {
-        return request != null && StringUtils.hasText(request.getImageKey());
-    }
-
-    private boolean hasSameImageKey(PlantRequest.UpdateRequest request, String existingImageKey) {
-        return hasRequestedImageKey(request) && request.getImageKey().trim().equals(existingImageKey);
-    }
-
-    private void validateAbsentImageKey(PlantRequest.UpdateRequest request) {
-        if (hasRequestedImageKey(request)) {
-            throw new BusinessException(PlantErrorCode.INVALID_IMAGE_KEY);
-        }
-    }
-
-    private void deleteImageIfPresent(String nanoId, String imageKey) {
-        if (StringUtils.hasText(imageKey)) {
-            s3Service.deleteImage(nanoId, imageKey);
-        }
-    }
-
+    /** 장소 코드로 조회. 다른 장소의 식물이면 PLANT_NOT_FOUND */
     private Plant findAccessiblePlant(String nanoId, String placeCode, Long plantId) {
         Place place = findAccessiblePlace(nanoId, placeCode);
         return findPlantBelongsToPlace(place.getPlaceIdx(), plantId);
     }
 
+    /** 식물 ID 로만 조회. 사용자가 속하지 않은 장소의 식물이면 PLACE_ACCESS_DENIED */
     private Plant findAccessiblePlant(String nanoId, Long plantId) {
         Plant plant = plantRepository.findById(plantId)
                 .orElseThrow(() -> new BusinessException(PlantErrorCode.PLANT_NOT_FOUND));
@@ -268,13 +217,6 @@ public class PlantServiceImpl implements PlantService {
     private String findPlantMemo(Long plantId) {
         // TODO: memo 도메인 구현 후 plantId 기준 대표/최근 메모를 조회한다.
         return null;
-    }
-
-    private String resolveImageUrl(String imageKey) {
-        if (!StringUtils.hasText(imageKey)) {
-            return null;
-        }
-        return s3Service.getImageUrl(imageKey);
     }
 
     private int normalizePage(int page) {
