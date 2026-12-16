@@ -17,7 +17,7 @@ public class FriendDto {
     @Data
     @Schema(description = "친구 요청 관련 Request")
     public static class sendFriendReq {
-        @Schema(description = "친구 요청 받는 사람 nanoId", example = "[\"V1StGXR8_Z5jdHi6B-myT\", \"FqZ3kP0aLw9xYcN2uRtEs\"]")
+        @Schema(description = "친구 요청 받는 사람 nanoId", example = "[\"nanoId-1\", \"nanoId-2\"]")
         private List<String> receiverNanoId = new ArrayList<>();
         @Schema(description = "장소 코드", example = "aBcDeF")
         private String placeCode;
