@@ -126,4 +126,16 @@ public class FriendServiceImpl implements FriendService {
 
         return new FriendDto.friendRequestListRes(items);
     }
+
+    @Transactional
+    @Override
+    public void deleteFriendRequest(String nanoId, Long friendId) {
+        User receiver = userService.findActiveUserByNanoId(nanoId);
+
+        // 본인이 받은 요청만 삭제 가능 (다른 사람의 요청 id를 넣으면 NOT_FOUND)
+        Friend friend = friendRepository.findByFriendIdxAndReceiver(friendId, receiver.getNanoId())
+                .orElseThrow(() -> new BusinessException(FriendErrorCode.FRIEND_REQUEST_NOT_FOUND));
+
+        friendRepository.delete(friend);
+    }
 }

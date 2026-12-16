@@ -60,4 +60,15 @@ public class FriendController {
 
         return ResponseEntity.ok(new JsonResponse(true, 200, "getFriendRequests", res));
     }
+
+    @DeleteMapping("/request/{friendId}")
+    public ResponseEntity<JsonResponse> deleteFriendRequest(
+            @AuthenticationPrincipal String nanoId,
+            @PathVariable Long friendId) {
+
+        userService.getUserByNanoId(nanoId);
+        friendService.deleteFriendRequest(nanoId, friendId);
+
+        return ResponseEntity.ok(new JsonResponse(true, 200, "deleteFriendRequest", null));
+    }
 }

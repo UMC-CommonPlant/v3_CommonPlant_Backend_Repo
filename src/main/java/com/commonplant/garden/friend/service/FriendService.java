@@ -11,4 +11,6 @@ public interface FriendService {
     void declineFriendRequest(String nanoId, FriendDto.friendDecisionReq req);
 
     FriendDto.friendRequestListRes getFriendRequests(String nanoId);
+
+    void deleteFriendRequest(String nanoId, Long friendId);
 }
