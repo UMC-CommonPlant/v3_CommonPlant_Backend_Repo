@@ -2,7 +2,8 @@ package com.commonplant.garden.user.service;
 
 import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import com.commonplant.garden.user.dto.UserResponse;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
@@ -15,6 +16,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +41,7 @@ class UserServiceImplTest {
     private BelongRepository belongRepository;
 
     @Mock
-    private S3Service s3Service;
+    private ImageService imageService;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -89,7 +91,7 @@ class UserServiceImplTest {
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.INVALID_SEARCH_KEYWORD);
 
-        verifyNoInteractions(userRepository, s3Service);
+        verifyNoInteractions(userRepository, imageService);
     }
 
     @Test
@@ -102,6 +104,19 @@ class UserServiceImplTest {
 
         assertThat(response.getName()).isEqualTo("홍길동");
         assertThat(response.getImgUrl()).isNull();
+    }
+
+    @Test
+    void updateUser_savesImageUnderUserPath() {
+        User user = createUser("홍길동");
+        MockMultipartFile image = new MockMultipartFile("image", "a.png", "image/png", new byte[]{1});
+        given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
+                .willReturn(Optional.of(user));
+        given(imageService.replaceImage(NANO_ID, ImagePath.user(NANO_ID), null, image)).willReturn("new-key");
+
+        userService.updateUser(NANO_ID, null, image);
+
+        assertThat(user.getImgUrl()).isEqualTo("new-key");
     }
 
     @Test
@@ -126,8 +141,8 @@ class UserServiceImplTest {
 
         userService.deleteUser(NANO_ID);
 
-        InOrder inOrder = inOrder(s3Service, userRepository);
-        inOrder.verify(s3Service).deleteImage(NANO_ID, "users/user-nano-id/profile.png");
+        InOrder inOrder = inOrder(imageService, userRepository);
+        inOrder.verify(imageService).deleteImage(NANO_ID, "users/user-nano-id/profile.png");
         inOrder.verify(userRepository).delete(user);
     }
 
@@ -143,7 +158,7 @@ class UserServiceImplTest {
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.USER_PLACE_REMAINING);
         verify(userRepository, never()).delete(user);
-        verifyNoInteractions(s3Service);
+        verifyNoInteractions(imageService);
     }
 
     private User createUser(String name) {

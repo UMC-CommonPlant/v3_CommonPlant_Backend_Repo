@@ -1,107 +1,42 @@
 package com.commonplant.garden.s3.service;
 
+import com.commonplant.garden.image.service.ImagePath;
+import com.commonplant.garden.image.service.ImageService;
 import com.commonplant.garden.s3.dto.S3Response;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
+/**
+ * Place 도메인이 {@link ImageService} 로 옮길 때까지 유지하는 연결용 서비스.
+ * 저장 경로와 동작은 기존과 같다. 새 코드에서는 ImageService 를 사용하고, Place 전환 후 S3Response 와 함께 삭제한다.
+ */
+@Service
+@RequiredArgsConstructor
+public class S3Service {
 
-public interface S3Service {
-    String getImageUrl(String key);
+    private final ImageService imageService;
 
-    S3Response.ImageInfo getImage(String nanoId, String key);
-
-    void deleteImage(String nanoId, String key);
-
-    S3Response.ImageInfo updateImage(String nanoId, String key, MultipartFile image);
-
-    S3Response.ImageInfo updateImage(
-            String nanoId,
-            String key,
-            ImagePath imagePath,
-            MultipartFile image
-    );
-
-    S3Response.CompletedImages uploadImages(String nanoId, List<MultipartFile> images);
-
-    S3Response.CompletedImages uploadImages(
-            String nanoId,
-            ImagePath imagePath,
-            List<MultipartFile> images
-    );
-
-    S3Response.ImageInfo uploadImage(String nanoId, MultipartFile image);
-
-    S3Response.ImageInfo uploadImage(String nanoId, ImagePath imagePath, MultipartFile image);
-
-    default S3Response.ImageInfo uploadPlaceImage(
-            String nanoId,
-            String placeCode,
-            MultipartFile image
-    ) {
-        return uploadImage(nanoId, ImagePath.place(placeCode), image);
+    public String getImageUrl(String key) {
+        return imageService.getImageUrl(key);
     }
 
-    default S3Response.ImageInfo uploadPlantImage(
-            String nanoId,
-            String placeCode,
-            Long plantId,
-            MultipartFile image
-    ) {
-        return uploadImage(nanoId, ImagePath.plant(placeCode, plantId), image);
+    /** 기존 경로(images/{nanoId})에 저장한다. */
+    public S3Response.ImageInfo uploadImage(String nanoId, MultipartFile image) {
+        return toImageInfo(imageService.uploadImage(nanoId, new ImagePath("images/" + nanoId), image));
     }
 
-    default S3Response.ImageInfo uploadMemoImage(
-            String nanoId,
-            String placeCode,
-            Long plantId,
-            Long memoId,
-            MultipartFile image
-    ) {
-        return uploadImage(nanoId, ImagePath.memo(placeCode, plantId, memoId), image);
+    /** 기존 이미지와 같은 경로에 새 파일을 저장한다. */
+    public S3Response.ImageInfo updateImage(String nanoId, String key, MultipartFile image) {
+        ImagePath currentPath = new ImagePath(key.substring(0, key.lastIndexOf('/')));
+        return toImageInfo(imageService.replaceImage(nanoId, currentPath, key, image));
     }
 
-    default S3Response.ImageInfo uploadUserProfileImage(
-            String nanoId,
-            MultipartFile image
-    ) {
-        return uploadImage(nanoId, ImagePath.userProfile(nanoId), image);
+    public void deleteImage(String nanoId, String key) {
+        imageService.deleteImage(nanoId, key);
     }
 
-    default S3Response.ImageInfo updatePlaceImage(
-            String nanoId,
-            String key,
-            String placeCode,
-            MultipartFile image
-    ) {
-        return updateImage(nanoId, key, ImagePath.place(placeCode), image);
-    }
-
-    default S3Response.ImageInfo updatePlantImage(
-            String nanoId,
-            String key,
-            String placeCode,
-            Long plantId,
-            MultipartFile image
-    ) {
-        return updateImage(nanoId, key, ImagePath.plant(placeCode, plantId), image);
-    }
-
-    default S3Response.ImageInfo updateMemoImage(
-            String nanoId,
-            String key,
-            String placeCode,
-            Long plantId,
-            Long memoId,
-            MultipartFile image
-    ) {
-        return updateImage(nanoId, key, ImagePath.memo(placeCode, plantId, memoId), image);
-    }
-
-    default S3Response.ImageInfo updateUserProfileImage(
-            String nanoId,
-            String key,
-            MultipartFile image
-    ) {
-        return updateImage(nanoId, key, ImagePath.userProfile(nanoId), image);
+    private S3Response.ImageInfo toImageInfo(String key) {
+        return S3Response.ImageInfo.builder().key(key).build();
     }
 }

@@ -15,4 +15,7 @@ public interface PlantRepository extends JpaRepository<Plant, Long> {
 
     @Query("select p.plantIdx from Plant p where p.placeId = ?1 order by p.plantIdx desc")
     List<Long> findPlantIdsByPlaceIdOrderByPlantIdxDesc(Long placeId);
+
+    /** 장소의 식물 수 */
+    long countByPlaceId(Long placeId);
 }
