@@ -9,9 +9,6 @@ import com.commonplant.garden.auth.service.social.SocialUserInfo;
 import com.commonplant.garden.common.exception.BusinessException;
 import com.commonplant.garden.common.util.IdUtil;
 import com.commonplant.garden.common.util.JwtUtil;
-import com.commonplant.garden.plant.dto.PlantRequest;
-import com.commonplant.garden.plant.exception.PlantErrorCode;
-import com.commonplant.garden.s3.entity.Image;
 import com.commonplant.garden.s3.service.S3Service;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
@@ -20,11 +17,10 @@ import com.commonplant.garden.user.enums.UserStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
 import java.util.Objects;
 
 @Slf4j
@@ -43,9 +39,11 @@ public class AuthServiceImpl implements AuthService {
      * 소셜 로그인
      * - 기존 유저: JWT 토큰 즉시 발급
      * - 신규 유저: signupToken 발급 (유저 미생성) → /auth/register 로 이동
+     * 소셜 제공자 응답을 기다리는 동안 DB 커넥션을 잡지 않도록 트랜잭션 없이 실행하고,
+     * Refresh Token 저장만 save() 의 트랜잭션으로 처리한다.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Object login(AuthRequest.Login request) {
         SocialUserInfo socialUser = verifySocialToken(request.getProvider(), request.getToken());
         log.info("{} login verify: providerId={}", request.getProvider(), socialUser.getProviderId());
@@ -56,6 +54,7 @@ public class AuthServiceImpl implements AuthService {
                     String accessToken  = jwtUtil.generateAccessToken(user.getNanoId());
                     String refreshToken = jwtUtil.generateRefreshToken(user.getNanoId());
                     user.updateRefreshToken(refreshToken);
+                    userRepository.save(user);
                     return (Object) AuthResponse.LoginSuccess.builder()
                             .isNewUser(false)
                             .accessToken(accessToken)
@@ -171,79 +170,6 @@ public class AuthServiceImpl implements AuthService {
         if (image == null || image.isEmpty()) {
             return null;
         }
-        log.info("uploadImageIfPresent");
         return s3Service.uploadImage(nanoId, image).getKey();
     }
-
-
-
-    private String resolveUpdatedImageKey(
-            String nanoId,
-            String existingImageKey,
-            PlantRequest.UpdateRequest request,
-            MultipartFile image
-    ) {
-        if (hasFile(image)) {
-            if (!StringUtils.hasText(existingImageKey)) {
-                return s3Service.uploadImage(nanoId, image).getKey();
-            }
-            return s3Service.updateImage(nanoId, existingImageKey, image).getKey();
-        }
-
-        if (!StringUtils.hasText(existingImageKey)) {
-            validateAbsentImageKey(request);
-            return null;
-        }
-
-        if (hasSameImageKey(request, existingImageKey)) {
-            return existingImageKey;
-        }
-
-        if (hasRequestedImageKey(request)) {
-            throw new BusinessException(PlantErrorCode.INVALID_IMAGE_KEY);
-        }
-
-        deleteImageIfPresent(nanoId, existingImageKey);
-        return null;
-    }
-
-    private boolean hasFile(MultipartFile image) {
-        return image != null && !image.isEmpty();
-    }
-
-    private boolean isEmptyFile(MultipartFile image) {
-        return image == null || image.isEmpty();
-    }
-
-    private boolean hasRequestedImageKey(PlantRequest.UpdateRequest request) {
-        return request != null && StringUtils.hasText(request.getImageKey());
-    }
-
-    private boolean hasSameImageKey(PlantRequest.UpdateRequest request, String existingImageKey) {
-        return hasRequestedImageKey(request) && request.getImageKey().trim().equals(existingImageKey);
-    }
-
-    private void validateAbsentImageKey(PlantRequest.UpdateRequest request) {
-        if (hasRequestedImageKey(request)) {
-            throw new BusinessException(PlantErrorCode.INVALID_IMAGE_KEY);
-        }
-    }
-
-    private void deleteImageIfPresent(String nanoId, String imageKey) {
-        if (StringUtils.hasText(imageKey)) {
-            s3Service.deleteImage(nanoId, imageKey);
-        }
-    }
-
-
-
-    private String resolveImageUrl(String imageKey) {
-        if (!StringUtils.hasText(imageKey)) {
-            return null;
-        }
-        return s3Service.getImageUrl(imageKey);
-    }
-
-
-
 }

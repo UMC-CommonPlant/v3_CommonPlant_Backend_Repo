@@ -18,4 +18,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByProviderAndProviderIdAndStatus(Provider provider, String providerId, UserStatus status);
 
     List<User> findByNameContainingAndStatus(String name, UserStatus status);
+
+    List<User> findTop50ByNameContainingAndStatusOrderByNameAscUserIdxAsc(String name, UserStatus status);
 }

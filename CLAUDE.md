@@ -152,6 +152,7 @@ public class UserServiceImpl implements UserService {
 - 모든 Entity는 `BaseTime` 상속 (createdAt, updatedAt 자동 관리)
 - `@Builder`는 **클래스 레벨이 아닌 특정 생성자**에만 적용
 - Soft delete: 행을 삭제하지 않고 `status` 필드를 `INACTIVE`로 변경
+  - **예외:** 회원 탈퇴는 개인정보를 즉시 파기하기 위해 `users` 행을 삭제한다 (hard delete). `UserWithdrawalFacade` 참고
 - 상태 변경은 Entity 내부 메서드를 통해서만 수행 (직접 setter 사용 금지)
 
 ```java
@@ -197,7 +198,7 @@ public class User extends BaseTime {
 
 - `@RestController` + `@RequestMapping("/api/v1/{domain}s")`
 - 수정은 `@PatchMapping` (전체 교체가 아닌 부분 수정)
-- 삭제는 `@DeleteMapping` (내부적으로는 soft delete)
+- 삭제는 `@DeleteMapping` (내부적으로는 soft delete, 회원 탈퇴는 hard delete)
 - 인증이 필요한 엔드포인트는 `@AuthenticationPrincipal` 또는 커스텀 어노테이션으로 사용자 정보 추출
 
 ```java

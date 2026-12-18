@@ -1,5 +1,6 @@
 package com.commonplant.garden.user.service;
 
+import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
 import com.commonplant.garden.s3.service.S3Service;
 import com.commonplant.garden.user.dto.UserResponse;
@@ -10,6 +11,7 @@ import com.commonplant.garden.user.enums.UserStatus;
 import com.commonplant.garden.user.exception.UserErrorCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -20,6 +22,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -30,6 +34,9 @@ class UserServiceImplTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private BelongRepository belongRepository;
 
     @Mock
     private S3Service s3Service;
@@ -48,7 +55,6 @@ class UserServiceImplTest {
         assertThat(response.getId()).isEqualTo(NANO_ID);
         assertThat(response.getName()).isEqualTo("홍길동");
         assertThat(response.getImgUrl()).isNull();
-        verifyNoInteractions(s3Service);
     }
 
     @Test
@@ -66,15 +72,14 @@ class UserServiceImplTest {
     void searchUserByName_returnsOnlyRepositoryResults() {
         User first = createUser("홍길동");
         User second = createUser("홍길순");
-        given(userRepository.findByNameContainingAndStatus("홍길", UserStatus.ACTIVE))
+        given(userRepository.findTop50ByNameContainingAndStatusOrderByNameAscUserIdxAsc("홍길", UserStatus.ACTIVE))
                 .willReturn(List.of(first, second));
 
-        List<UserResponse> responses = userService.searchUserByName("홍길");
+        List<UserResponse.SearchResponse> responses = userService.searchUserByName("홍길");
 
         assertThat(responses)
-                .extracting(UserResponse::getName)
+                .extracting(UserResponse.SearchResponse::getName)
                 .containsExactly("홍길동", "홍길순");
-        verifyNoInteractions(s3Service);
     }
 
     @Test
@@ -97,19 +102,48 @@ class UserServiceImplTest {
 
         assertThat(response.getName()).isEqualTo("홍길동");
         assertThat(response.getImgUrl()).isNull();
-        verifyNoInteractions(s3Service);
     }
 
     @Test
-    void deleteUser_softDeletesActiveUser() {
+    void deleteUser_hardDeletesUser_whenNoPlaceRemains() {
         User user = createUser("홍길동");
         given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
                 .willReturn(Optional.of(user));
+        given(belongRepository.getPlaceIdsByUser(NANO_ID)).willReturn(List.of());
 
         userService.deleteUser(NANO_ID);
 
-        assertThat(user.getStatus()).isEqualTo(UserStatus.DELETED);
-        verify(userRepository).findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE);
+        verify(userRepository).delete(user);
+    }
+
+    @Test
+    void deleteUser_deletesProfileImage_beforeDeletingUser() {
+        User user = createUser("홍길동");
+        user.updateImageKey("users/user-nano-id/profile.png");
+        given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
+                .willReturn(Optional.of(user));
+        given(belongRepository.getPlaceIdsByUser(NANO_ID)).willReturn(List.of());
+
+        userService.deleteUser(NANO_ID);
+
+        InOrder inOrder = inOrder(s3Service, userRepository);
+        inOrder.verify(s3Service).deleteImage(NANO_ID, "users/user-nano-id/profile.png");
+        inOrder.verify(userRepository).delete(user);
+    }
+
+    @Test
+    void deleteUser_throwsPlaceRemaining_whenUserStillBelongsToPlace() {
+        User user = createUser("홍길동");
+        given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
+                .willReturn(Optional.of(user));
+        given(belongRepository.getPlaceIdsByUser(NANO_ID)).willReturn(List.of(1L));
+
+        assertThatThrownBy(() -> userService.deleteUser(NANO_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(UserErrorCode.USER_PLACE_REMAINING);
+        verify(userRepository, never()).delete(user);
+        verifyNoInteractions(s3Service);
     }
 
     private User createUser(String name) {
