@@ -1,6 +1,7 @@
 package com.commonplant.garden.plant.service;
 
 import com.commonplant.garden.common.exception.BusinessException;
+import com.commonplant.garden.memo.service.MemoCleaner;
 import com.commonplant.garden.plant.dto.PlantRequest;
 import com.commonplant.garden.plant.dto.PlantResponse;
 import com.commonplant.garden.plant.entity.Plant;
@@ -31,6 +32,7 @@ public class PlantServiceImpl implements PlantService {
     private final PlantRepository plantRepository;
     private final PlaceService placeService;
     private final ImageService imageService;
+    private final MemoCleaner memoCleaner;
 
     @Override
     @Transactional
@@ -38,6 +40,9 @@ public class PlantServiceImpl implements PlantService {
         Plant plant = findAccessiblePlant(nanoId, placeCode, plantId);
         Long deletedPlantId = plant.getPlantIdx();
 
+        // DB 에서 함께 지워지지 않으므로 메모와 사진을 먼저 정리한다.
+        memoCleaner.deleteAllByPlantIds(nanoId, List.of(deletedPlantId));
+        imageService.deleteImage(nanoId, plant.getImageKey());
         plantRepository.delete(plant);
 
         return PlantResponse.DeleteResponse.of(deletedPlantId);
@@ -193,6 +198,11 @@ public class PlantServiceImpl implements PlantService {
         return findPlantBelongsToPlace(place.getPlaceIdx(), plantId);
     }
 
+    @Override
+    public Plant getAccessiblePlant(String nanoId, Long plantId) {
+        return findAccessiblePlant(nanoId, plantId);
+    }
+
     /** 식물 ID 로만 조회. 사용자가 속하지 않은 장소의 식물이면 PLACE_ACCESS_DENIED */
     private Plant findAccessiblePlant(String nanoId, Long plantId) {
         Plant plant = plantRepository.findById(plantId)
@@ -215,7 +225,7 @@ public class PlantServiceImpl implements PlantService {
     }
 
     private String findPlantMemo(Long plantId) {
-        // TODO: memo 도메인 구현 후 plantId 기준 대표/최근 메모를 조회한다.
+        // 메모는 GET /memo/{plantId} 로 조회한다. 장소 조회가 식물마다 이 메서드를 호출하므로 여기서 조회하지 않는다.
         return null;
     }
 
