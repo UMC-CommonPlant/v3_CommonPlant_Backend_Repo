@@ -41,7 +41,7 @@ class UserServiceImplTest {
     private BelongRepository belongRepository;
 
     @Mock
-    private S3Service s3Service;
+    private ImageService imageService;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -107,6 +107,19 @@ class UserServiceImplTest {
     }
 
     @Test
+    void updateUser_savesImageUnderUserPath() {
+        User user = createUser("홍길동");
+        MockMultipartFile image = new MockMultipartFile("image", "a.png", "image/png", new byte[]{1});
+        given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
+                .willReturn(Optional.of(user));
+        given(imageService.replaceImage(NANO_ID, ImagePath.user(NANO_ID), null, image)).willReturn("new-key");
+
+        userService.updateUser(NANO_ID, null, image);
+
+        assertThat(user.getImgUrl()).isEqualTo("new-key");
+    }
+
+    @Test
     void deleteUser_hardDeletesUser_whenNoPlaceRemains() {
         User user = createUser("홍길동");
         given(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE))
@@ -128,8 +141,8 @@ class UserServiceImplTest {
 
         userService.deleteUser(NANO_ID);
 
-        InOrder inOrder = inOrder(s3Service, userRepository);
-        inOrder.verify(s3Service).deleteImage(NANO_ID, "users/user-nano-id/profile.png");
+        InOrder inOrder = inOrder(imageService, userRepository);
+        inOrder.verify(imageService).deleteImage(NANO_ID, "users/user-nano-id/profile.png");
         inOrder.verify(userRepository).delete(user);
     }
 
@@ -145,7 +158,7 @@ class UserServiceImplTest {
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.USER_PLACE_REMAINING);
         verify(userRepository, never()).delete(user);
-        verifyNoInteractions(s3Service);
+        verifyNoInteractions(imageService);
     }
 
     private User createUser(String name) {

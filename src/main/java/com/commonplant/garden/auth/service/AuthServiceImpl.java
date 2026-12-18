@@ -9,7 +9,8 @@ import com.commonplant.garden.auth.service.social.SocialUserInfo;
 import com.commonplant.garden.common.exception.BusinessException;
 import com.commonplant.garden.common.util.IdUtil;
 import com.commonplant.garden.common.util.JwtUtil;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
 import com.commonplant.garden.user.enums.Provider;
@@ -163,13 +164,5 @@ public class AuthServiceImpl implements AuthService {
             case KAKAO  -> kakaoTokenVerifier.verify(token);
             default     -> throw new BusinessException(AuthErrorCode.UNSUPPORTED_PROVIDER);
         };
-    }
-
-    // -- S3 helper Method---------------------------------------------
-    private String uploadImageIfPresent(String nanoId, MultipartFile image) {
-        if (image == null || image.isEmpty()) {
-            return null;
-        }
-        return s3Service.uploadImage(nanoId, image).getKey();
     }
 }
