@@ -2,7 +2,8 @@ package com.commonplant.garden.user.service;
 
 import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import com.commonplant.garden.user.dto.UserRequest;
 import com.commonplant.garden.user.dto.UserResponse;
 import com.commonplant.garden.user.entity.User;
@@ -12,7 +13,6 @@ import com.commonplant.garden.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -30,7 +30,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserResponse getUserByNanoId(String nanoId) {
         User user = findActiveUserByNanoId(nanoId);
-        return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
+        return UserResponse.from(user, imageService.getImageUrl(user.getImgUrl()));
     }
 
     @Override
@@ -59,11 +59,9 @@ public class UserServiceImpl implements UserService {
         );
 
         // 이미지 파일이 함께 오면 교체하고, 없으면 기존 이미지를 그대로 둔다.
-        if (hasFile(image)) {
-            user.updateImageKey(uploadOrReplaceImage(nanoId, user.getImgUrl(), image));
-        }
+        user.updateImageKey(imageService.replaceImage(nanoId, ImagePath.user(nanoId), user.getImgUrl(), image));
 
-        return UserResponse.from(user, resolveImageUrl(user.getImgUrl()));
+        return UserResponse.from(user, imageService.getImageUrl(user.getImgUrl()));
     }
 
     /**
@@ -112,7 +110,7 @@ public class UserServiceImpl implements UserService {
         }
 
         return users.stream()
-                .map(user -> UserResponse.from(user, resolveImageUrl(user.getImgUrl())))
+                .map(user -> UserResponse.from(user, imageService.getImageUrl(user.getImgUrl())))
                 .collect(Collectors.toList());
     }
 

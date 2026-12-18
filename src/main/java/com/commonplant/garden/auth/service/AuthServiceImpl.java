@@ -33,7 +33,7 @@ public class AuthServiceImpl implements AuthService {
     private final KakaoTokenVerifier kakaoTokenVerifier;
     private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
-    private final S3Service s3Service;
+    private final ImageService imageService;
 
     /**
      * 소셜 로그인
@@ -112,9 +112,9 @@ public class AuthServiceImpl implements AuthService {
                 .build();
         userRepository.save(user);
 
-        /** s3Service의 경우 사용자 도메인이 있어야 업로드 가능 **/
-        String imgKey = uploadImageIfPresent(user.getNanoId(), image);
-        user.updateImageKey(imgKey);
+        /** 이미지는 저장된 활성 사용자만 업로드할 수 있어 사용자를 먼저 저장한다. **/
+        String imageKey = imageService.uploadImage(user.getNanoId(), ImagePath.user(user.getNanoId()), image);
+        user.updateImageKey(imageKey);
         userRepository.save(user);
 
         String accessToken  = jwtUtil.generateAccessToken(user.getNanoId());

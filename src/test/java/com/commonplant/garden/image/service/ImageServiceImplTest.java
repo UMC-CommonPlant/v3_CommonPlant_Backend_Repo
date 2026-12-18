@@ -1,10 +1,12 @@
 package com.commonplant.garden.image.service;
 
 import com.commonplant.garden.common.config.GarageProperties;
-import com.commonplant.garden.s3.dto.S3Response;
+import com.commonplant.garden.common.exception.BusinessException;
+import com.commonplant.garden.common.exception.ErrorCode;
 import com.commonplant.garden.s3.entity.Image;
 import com.commonplant.garden.s3.entity.ImageRepository;
-import com.commonplant.garden.s3.service.ImagePath;
+import com.commonplant.garden.image.exception.ImageErrorCode;
+import com.commonplant.garden.image.storage.ImageStorage;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
 import com.commonplant.garden.user.enums.Provider;
@@ -12,16 +14,11 @@ import com.commonplant.garden.user.enums.UserStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,13 +32,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class GarageImageServiceTest {
+class ImageServiceImplTest {
 
     private static final String NANO_ID = "user-nano-id";
+    private static final ErrorCode INVALID_KEY = ImageErrorCode.INVALID_IMAGE_KEY;
     private static final String EXISTING_IMAGE_KEY = "images/user-nano-id/original.png";
 
     @Mock
-    private S3Client garageClient;
+    private ImageStorage imageStorage;
 
     @Mock
     private ImageRepository imageRepository;
@@ -49,7 +47,7 @@ class GarageImageServiceTest {
     @Mock
     private UserRepository userRepository;
 
-    private GarageImageService imageService;
+    private ImageServiceImpl imageService;
 
     @BeforeEach
     void setUp() {
@@ -63,8 +61,8 @@ class GarageImageServiceTest {
                 "http://localhost:3902/",
                 new GarageProperties.Image(5, 10_000_000, List.of("image/jpeg", "image/png", "image/webp"))
         );
-        imageService = new GarageImageService(
-                garageClient,
+        imageService = new ImageServiceImpl(
+                imageStorage,
                 properties,
                 imageRepository,
                 userRepository
@@ -103,33 +101,54 @@ class GarageImageServiceTest {
         when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(user));
         when(imageRepository.save(any(Image.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        S3Response.ImageInfo response = imageService.uploadImage(NANO_ID, imageFile);
+        String imageKey = imageService.uploadImage(NANO_ID, ImagePath.user(NANO_ID), imageFile);
 
-        assertThat(response.getKey())
-                .startsWith("images/" + NANO_ID + "/")
+        assertThat(imageKey)
+                .startsWith("images/users/" + NANO_ID + "/")
                 .endsWith(".png");
-        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
-        verify(garageClient).putObject(requestCaptor.capture(), any(RequestBody.class));
-        assertThat(requestCaptor.getValue().bucket()).isEqualTo("test-bucket");
-        assertThat(requestCaptor.getValue().key()).isEqualTo(response.getKey());
-        assertThat(requestCaptor.getValue().cacheControl())
-                .isEqualTo("public, max-age=31536000, immutable");
+        verify(imageStorage).upload(imageKey, "image/png", imageFile);
         verify(imageRepository).save(any(Image.class));
     }
 
     @Test
-    void getImageReturnsStablePublicUrl() {
-        User user = createUser();
-        Image image = createImage(user);
-        String expectedUrl = "http://localhost:3902/" + EXISTING_IMAGE_KEY;
-        when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(user));
-        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.of(image));
+    void getImageUrlReturnsPublicUrl_orNullWithoutKey() {
+        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.of(createImage(createUser())));
+        when(imageStorage.getPublicUrl(EXISTING_IMAGE_KEY)).thenReturn("http://localhost:3902/" + EXISTING_IMAGE_KEY);
 
-        S3Response.ImageInfo response = imageService.getImage(NANO_ID, EXISTING_IMAGE_KEY);
+        assertThat(imageService.getImageUrl(EXISTING_IMAGE_KEY))
+                .isEqualTo("http://localhost:3902/" + EXISTING_IMAGE_KEY);
+        assertThat(imageService.getImageUrl(null)).isNull();
+    }
 
-        assertThat(response.getImageUrl()).isEqualTo(expectedUrl);
-        verify(imageRepository).findByImageKey(EXISTING_IMAGE_KEY);
-        verifyNoInteractions(garageClient);
+    @Test
+    void getImageUrlReturnsNull_whenImageRowIsMissing() {
+        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.empty());
+
+        assertThat(imageService.getImageUrl(EXISTING_IMAGE_KEY)).isNull();
+        verifyNoInteractions(imageStorage);
+    }
+
+    @Test
+    void deleteImageStillRemovesObject_whenImageRowIsMissing() {
+        when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(createUser()));
+        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.empty());
+
+        imageService.deleteImage(NANO_ID, EXISTING_IMAGE_KEY);
+
+        verify(imageStorage).delete(EXISTING_IMAGE_KEY);
+    }
+
+    @Test
+    void replaceImageCreatesNewRow_whenImageRowIsMissing() {
+        MockMultipartFile imageFile = createImageFile("profile.png");
+        when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(createUser()));
+        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.empty());
+
+        String imageKey = imageService.replaceImage(NANO_ID, ImagePath.user(NANO_ID), EXISTING_IMAGE_KEY, imageFile);
+
+        assertThat(imageKey).startsWith("images/users/" + NANO_ID + "/");
+        verify(imageRepository).save(any(Image.class));
+        verify(imageStorage).delete(EXISTING_IMAGE_KEY);
     }
 
     @Test
@@ -140,20 +159,13 @@ class GarageImageServiceTest {
         when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(user));
         when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.of(image));
 
-        S3Response.ImageInfo response = imageService.updatePlantImage(
-                NANO_ID,
-                EXISTING_IMAGE_KEY,
-                "PLACE01",
-                42L,
-                imageFile
-        );
+        String imageKey = imageService.updateImage(
+                NANO_ID, ImagePath.plant("PLACE01", 42L), EXISTING_IMAGE_KEY, null, imageFile, INVALID_KEY);
 
-        assertThat(response.getKey())
-                .startsWith("images/PLACE01/plants/42/")
+        assertThat(imageKey)
+                .startsWith("images/places/PLACE01/plants/42/")
                 .endsWith(".png");
-        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
-        verify(garageClient).putObject(requestCaptor.capture(), any(RequestBody.class));
-        assertThat(requestCaptor.getValue().key()).isEqualTo(response.getKey());
+        verify(imageStorage).upload(imageKey, "image/png", imageFile);
     }
 
     @Test
@@ -168,7 +180,7 @@ class GarageImageServiceTest {
             imageService.deleteImage(NANO_ID, EXISTING_IMAGE_KEY);
 
             verify(imageRepository).delete(image);
-            verify(garageClient, never()).deleteObject(any(DeleteObjectRequest.class));
+            verify(imageStorage, never()).delete(any());
 
             List<TransactionSynchronization> synchronizations =
                     TransactionSynchronizationManager.getSynchronizations();
@@ -176,9 +188,7 @@ class GarageImageServiceTest {
             synchronizations.forEach(synchronization ->
                     synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
 
-            ArgumentCaptor<DeleteObjectRequest> requestCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-            verify(garageClient).deleteObject(requestCaptor.capture());
-            assertThat(requestCaptor.getValue().key()).isEqualTo(EXISTING_IMAGE_KEY);
+            verify(imageStorage).delete(EXISTING_IMAGE_KEY);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
@@ -193,29 +203,71 @@ class GarageImageServiceTest {
         TransactionSynchronizationManager.initSynchronization();
 
         try {
-            S3Response.ImageInfo response = imageService.uploadImage(NANO_ID, imageFile);
+            String imageKey = imageService.uploadImage(NANO_ID, ImagePath.user(NANO_ID), imageFile);
 
-            verify(garageClient, never()).deleteObject(any(DeleteObjectRequest.class));
+            verify(imageStorage, never()).delete(any());
             TransactionSynchronizationManager.getSynchronizations().forEach(synchronization ->
                     synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
 
-            ArgumentCaptor<DeleteObjectRequest> requestCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-            verify(garageClient).deleteObject(requestCaptor.capture());
-            assertThat(requestCaptor.getValue().key()).isEqualTo(response.getKey());
+            verify(imageStorage).delete(imageKey);
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
     }
 
     @Test
-    void emptyImageListIsRejectedBeforeStorageAccess() {
+    void updateImageKeepsImage_whenSameKeyIsRequested() {
+        assertThat(update(EXISTING_IMAGE_KEY, EXISTING_IMAGE_KEY)).isEqualTo(EXISTING_IMAGE_KEY);
+
+        verifyNoInteractions(imageRepository, imageStorage);
+    }
+
+    @Test
+    void updateImageDeletesImage_whenKeyIsNotRequested() {
         User user = createUser();
+        Image image = createImage(user);
         when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(user));
+        when(imageRepository.findByImageKey(EXISTING_IMAGE_KEY)).thenReturn(Optional.of(image));
 
-        assertThatThrownBy(() -> imageService.uploadImages(NANO_ID, List.of()))
-                .isInstanceOf(com.commonplant.garden.common.exception.BusinessException.class);
+        assertThat(update(EXISTING_IMAGE_KEY, null)).isNull();
+        verify(imageRepository).delete(image);
+    }
 
-        verifyNoInteractions(imageRepository, garageClient);
+    @Test
+    void updateImageRejectsDifferentKey_withCallerErrorCode() {
+        assertThatThrownBy(() -> update(EXISTING_IMAGE_KEY, "images/other.png"))
+                .isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo(INVALID_KEY);
+        assertThatThrownBy(() -> update(null, "images/other.png"))
+                .isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo(INVALID_KEY);
+    }
+
+    @Test
+    void doesNothing_whenThereIsNoFileOrKey() {
+        MockMultipartFile empty = new MockMultipartFile("image", new byte[0]);
+        ImagePath path = ImagePath.user(NANO_ID);
+
+        assertThat(imageService.uploadImage(NANO_ID, path, null)).isNull();
+        assertThat(imageService.uploadImage(NANO_ID, path, empty)).isNull();
+        assertThat(imageService.replaceImage(NANO_ID, path, EXISTING_IMAGE_KEY, null)).isEqualTo(EXISTING_IMAGE_KEY);
+        imageService.deleteImage(NANO_ID, null);
+
+        verifyNoInteractions(imageRepository, imageStorage);
+    }
+
+    @Test
+    void uploadImageRejectsUnsupportedType() {
+        when(userRepository.findByNanoIdAndStatus(NANO_ID, UserStatus.ACTIVE)).thenReturn(Optional.of(createUser()));
+        MockMultipartFile gif = new MockMultipartFile("image", "a.gif", "image/gif", new byte[]{1});
+
+        assertThatThrownBy(() -> imageService.uploadImage(NANO_ID, ImagePath.user(NANO_ID), gif))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ImageErrorCode.INVALID_IMAGE_CONTENT_TYPE);
+        verifyNoInteractions(imageStorage);
+    }
+
+    private String update(String existingKey, String requestedKey) {
+        return imageService.updateImage(
+                NANO_ID, ImagePath.plant("PLACE01", 42L), existingKey, requestedKey, null, INVALID_KEY);
     }
 
     private MockMultipartFile createImageFile(String fileName) {

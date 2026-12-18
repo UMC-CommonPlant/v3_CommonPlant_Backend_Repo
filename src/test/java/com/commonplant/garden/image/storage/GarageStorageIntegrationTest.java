@@ -1,4 +1,4 @@
-package com.commonplant.garden.image.service;
+package com.commonplant.garden.image.storage;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;

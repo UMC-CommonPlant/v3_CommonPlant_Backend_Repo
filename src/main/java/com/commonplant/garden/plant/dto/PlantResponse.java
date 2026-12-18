@@ -124,7 +124,7 @@ public class PlantResponse {
         @Schema(description = "식물 애칭", example = "거실 몬스테라")
         private String nickname;
 
-        @Schema(description = "대표 이미지 URL", example = "https://bucket.s3.ap-northeast-2.amazonaws.com/images/user-nano-id/monstera.png?X-Amz-Algorithm=...")
+        @Schema(description = "대표 이미지 URL", example = "https://garage.example.com/images/places/Abc123/plants/1/monstera.png")
         private String representativeImageUrl;
 
         public static PlantSummary of(Plant plant, String representativeImageUrl) {
@@ -155,7 +155,7 @@ public class PlantResponse {
         @Schema(description = "마지막으로 물을 준 날짜", example = "2026-05-12")
         private LocalDate lastWateredDate;
 
-        @Schema(description = "대표 이미지 URL", example = "https://bucket.s3.ap-northeast-2.amazonaws.com/images/user-nano-id/monstera.png?X-Amz-Algorithm=...")
+        @Schema(description = "대표 이미지 URL", example = "https://garage.example.com/images/places/Abc123/plants/1/monstera.png")
         private String imageUrl;
 
         @Schema(description = "대표/최근 메모", example = "새 잎이 올라옴", nullable = true)
@@ -186,10 +186,10 @@ public class PlantResponse {
     @Builder
     @Schema(description = "식물 수정 정보 응답")
     public static class EditInfoResponse {
-        @Schema(description = "대표 이미지 key", example = "images/user-nano-id/monstera.png", nullable = true)
+        @Schema(description = "대표 이미지 key", example = "images/places/Abc123/plants/1/monstera.png", nullable = true)
         private String imageKey;
 
-        @Schema(description = "대표 이미지 URL", example = "https://bucket.s3.ap-northeast-2.amazonaws.com/images/user-nano-id/monstera.png?X-Amz-Algorithm=...")
+        @Schema(description = "대표 이미지 URL", example = "https://garage.example.com/images/places/Abc123/plants/1/monstera.png")
         private String imageUrl;
 
         @Schema(description = "식물 애칭", example = "거실 몬스테라")

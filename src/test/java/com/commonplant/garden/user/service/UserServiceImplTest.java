@@ -2,7 +2,8 @@ package com.commonplant.garden.user.service;
 
 import com.commonplant.garden.belong.entity.BelongRepository;
 import com.commonplant.garden.common.exception.BusinessException;
-import com.commonplant.garden.s3.service.S3Service;
+import com.commonplant.garden.image.service.ImageService;
+import com.commonplant.garden.image.service.ImagePath;
 import com.commonplant.garden.user.dto.UserResponse;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.entity.UserRepository;
@@ -15,6 +16,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.List;
 import java.util.Optional;
@@ -89,7 +91,7 @@ class UserServiceImplTest {
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.INVALID_SEARCH_KEYWORD);
 
-        verifyNoInteractions(userRepository, s3Service);
+        verifyNoInteractions(userRepository, imageService);
     }
 
     @Test
