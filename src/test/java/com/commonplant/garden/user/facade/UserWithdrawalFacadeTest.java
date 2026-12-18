@@ -2,7 +2,6 @@ package com.commonplant.garden.user.facade;
 
 import com.commonplant.garden.auth.service.social.SocialUnlinkService;
 import com.commonplant.garden.common.exception.BusinessException;
-import com.commonplant.garden.memo.service.MemoCleaner;
 import com.commonplant.garden.place.service.PlaceService;
 import com.commonplant.garden.user.entity.User;
 import com.commonplant.garden.user.enums.Provider;
@@ -33,7 +32,6 @@ class UserWithdrawalFacadeTest {
 
     @Mock private UserServiceImpl userService;
     @Mock private PlaceService placeService;
-    @Mock private MemoCleaner memoCleaner;
     @Mock private SocialUnlinkService socialUnlinkService;
     @Mock private PlatformTransactionManager transactionManager;
 
@@ -41,7 +39,7 @@ class UserWithdrawalFacadeTest {
 
     @BeforeEach
     void setUp() {
-        facade = new UserWithdrawalFacade(userService, placeService, memoCleaner, socialUnlinkService,
+        facade = new UserWithdrawalFacade(userService, placeService, socialUnlinkService,
                 new TransactionTemplate(transactionManager));
     }
 
@@ -51,9 +49,8 @@ class UserWithdrawalFacadeTest {
 
         facade.withdraw(NANO_ID);
 
-        InOrder inOrder = inOrder(placeService, memoCleaner, userService, transactionManager, socialUnlinkService);
+        InOrder inOrder = inOrder(placeService, userService, transactionManager, socialUnlinkService);
         inOrder.verify(placeService).leaveAllPlace(NANO_ID);
-        inOrder.verify(memoCleaner).deleteAllByWriter(NANO_ID);
         inOrder.verify(userService).deleteUser(NANO_ID);
         inOrder.verify(transactionManager).commit(any());
         inOrder.verify(socialUnlinkService).unlink(Provider.KAKAO, "kakao-123");
@@ -86,7 +83,7 @@ class UserWithdrawalFacadeTest {
                 .willThrow(new BusinessException(UserErrorCode.USER_NOT_FOUND));
 
         assertThatThrownBy(() -> facade.withdraw(NANO_ID)).isInstanceOf(BusinessException.class);
-        verifyNoInteractions(placeService, memoCleaner, socialUnlinkService);
+        verifyNoInteractions(placeService, socialUnlinkService);
     }
 
     private User createUser() {

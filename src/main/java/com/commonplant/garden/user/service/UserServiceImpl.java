@@ -25,7 +25,7 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final BelongRepository belongRepository;
-    private final ImageService imageService;
+    private final S3Service s3Service;
 
     @Override
     public UserResponse getUserByNanoId(String nanoId) {
@@ -44,7 +44,7 @@ public class UserServiceImpl implements UserService {
         }
 
         return users.stream()
-                .map(user -> UserResponse.SearchResponse.from(user, imageService.getImageUrl(user.getImgUrl())))
+                .map(user -> UserResponse.SearchResponse.from(user, resolveImageUrl(user.getImgUrl())))
                 .toList();
     }
 
@@ -79,13 +79,15 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(UserErrorCode.USER_PLACE_REMAINING);
         }
 
-        imageService.deleteImage(nanoId, user.getImgUrl());
+        if (StringUtils.hasText(user.getImgUrl())) {
+            s3Service.deleteImage(nanoId, user.getImgUrl());
+        }
 
         userRepository.delete(user);
     }
 
     // ── helper ──────────────────────────────────────────────────────────────
-    /** Active 사용자 조회 로직 - nanoId. Place, Friend, Memo 에서도 사용한다. */
+    /** Active 사용자 조회 로직 - nanoId. Place, Friend 에서도 사용한다. */
     public User findActiveUserByNanoId(String nanoId) {
         return userRepository.findByNanoIdAndStatus(nanoId, UserStatus.ACTIVE)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
@@ -110,5 +112,25 @@ public class UserServiceImpl implements UserService {
         return users.stream()
                 .map(user -> UserResponse.from(user, imageService.getImageUrl(user.getImgUrl())))
                 .collect(Collectors.toList());
+    }
+
+    // ── S3 helper ──────────────────────────────────────────────────────
+    private boolean hasFile(MultipartFile image) {
+        return image != null && !image.isEmpty();
+    }
+
+    /** 기존 이미지가 있으면 교체하고, 없으면 새로 업로드한 뒤 key 를 반환한다. */
+    private String uploadOrReplaceImage(String nanoId, String existingImageKey, MultipartFile image) {
+        if (StringUtils.hasText(existingImageKey)) {
+            return s3Service.updateImage(nanoId, existingImageKey, image).getKey();
+        }
+        return s3Service.uploadImage(nanoId, image).getKey();
+    }
+
+    private String resolveImageUrl(String imageKey) {
+        if (!StringUtils.hasText(imageKey)) {
+            return null;
+        }
+        return s3Service.getImageUrl(imageKey);
     }
 }

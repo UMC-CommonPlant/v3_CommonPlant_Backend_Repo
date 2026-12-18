@@ -1,6 +1,10 @@
 spring:
   application:
     name: garden
+  servlet:
+    multipart:
+      max-file-size: 10MB      # garage.image.max-size-bytes 와 같은 값
+      max-request-size: 12MB   # 이미지 1장 + JSON
 
 server:
   servlet:

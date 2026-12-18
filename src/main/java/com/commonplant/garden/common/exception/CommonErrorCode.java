@@ -31,6 +31,12 @@ public enum CommonErrorCode implements ErrorCode {
     // 409
     CONFLICT(HttpStatus.CONFLICT,                           "C008", "요청이 현재 서버 상태와 충돌합니다."),
 
+    // 413
+    PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE,         "C011", "업로드할 수 있는 용량을 초과했습니다."),
+
+    // 415
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "C012", "지원하지 않는 Content-Type입니다."),
+
     // 429
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS,         "C009", "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."),
 
