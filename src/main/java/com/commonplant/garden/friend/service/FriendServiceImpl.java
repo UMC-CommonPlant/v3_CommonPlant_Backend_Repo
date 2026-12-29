@@ -138,4 +138,11 @@ public class FriendServiceImpl implements FriendService {
 
         friendRepository.delete(friend);
     }
+
+    // 회원 탈퇴 시 UserServiceImpl에서 호출: 보낸 요청과 받은 요청을 모두 삭제
+    @Transactional
+    @Override
+    public void deleteAllFriendRequestsByNanoId(String nanoId) {
+        friendRepository.deleteAllByNanoId(nanoId);
+    }
 }

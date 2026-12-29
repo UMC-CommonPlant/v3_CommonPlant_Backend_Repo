@@ -13,4 +13,6 @@ public interface FriendService {
     FriendDto.friendRequestListRes getFriendRequests(String nanoId);
 
     void deleteFriendRequest(String nanoId, Long friendId);
+
+    void deleteAllFriendRequestsByNanoId(String nanoId);
 }
