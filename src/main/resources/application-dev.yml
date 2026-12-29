@@ -12,5 +12,5 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: create-drop # update
+      ddl-auto: update # create-drop은 롤링 배포에서 이전 Pod가 종료될 때 테이블을 삭제한다
     show-sql: false
